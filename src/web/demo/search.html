@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpaceFinder 场地搜索</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #2563eb;
+      --primary-soft: #eff6ff;
+      --primary-border: #bfdbfe;
+      --ok-bg: #ecfdf5;
+      --ok-text: #047857;
+      --ok-border: #a7f3d0;
+      --tag-bg: #f1f5f9;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page-shell {
+      max-width: 980px;
+      min-height: 100vh;
+      margin: 0 auto;
+      padding: 18px 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.2;
+      margin: 0;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .version-badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px solid #cbd5e1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .version-badge.fixed {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      border-color: var(--ok-border);
+    }
+
+    .toolbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .search-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .search-input-wrap {
+      position: relative;
+      flex: 1;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: #94a3b8;
+      pointer-events: none;
+      font-size: 14px;
+    }
+
+    #search-input {
+      width: 100%;
+      height: 40px;
+      padding: 0 14px 0 36px;
+      font-size: 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      outline: none;
+      color: var(--text);
+      background: #fff;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    #search-input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .reset-btn {
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      white-space: nowrap;
+    }
+
+    .reset-btn:hover {
+      background: #f8fafc;
+      border-color: #94a3b8;
+    }
+
+    .filters-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .filters-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+
+    .filter-btn {
+      height: 32px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s ease;
+    }
+
+    .filter-btn:hover {
+      border-color: #93c5fd;
+      background: #f8fbff;
+    }
+
+    .filter-btn.active {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    .filter-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #cbd5e1;
+      transition: background 0.15s;
+    }
+
+    .filter-btn.active .filter-dot {
+      background: var(--primary);
+    }
+
+    .loading-pill {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--primary);
+      display: none;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .loading-pill.visible {
+      display: inline-flex;
+    }
+
+    .spinner {
+      width: 12px;
+      height: 12px;
+      border: 2px solid #bfdbfe;
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .results-section {
+      flex: 1;
+      min-height: 260px;
+    }
+
+    .results-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 700px) {
+      .results-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .space-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+
+    .space-card:hover {
+      border-color: #cbd5e1;
+      transform: translateY(-1px);
+    }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .card-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      margin: 0;
+    }
+
+    .card-price {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--primary);
+      white-space: nowrap;
+    }
+
+    .card-price small {
+      font-weight: 400;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .card-meta {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .city-pill {
+      background: #eef2ff;
+      color: #4338ca;
+      padding: 1px 7px;
+      border-radius: 5px;
+      font-weight: 600;
+      font-size: 11px;
+    }
+
+    .card-desc {
+      font-size: 12.5px;
+      color: #475569;
+      line-height: 1.45;
+      margin: 0;
+    }
+
+    .card-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: auto;
+      padding-top: 2px;
+    }
+
+    .tag {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--tag-bg);
+      color: #334155;
+      border: 1px solid #e2e8f0;
+    }
+
+    .tag.highlight {
+      background: #f0fdf4;
+      color: #15803d;
+      border-color: #bbf7d0;
+    }
+
+    .empty-state {
+      background: var(--surface);
+      border: 1px dashed #cbd5e1;
+      border-radius: 12px;
+      padding: 46px 20px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .empty-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+
+    .empty-sub {
+      font-size: 13px;
+      color: #64748b;
+    }
+
+    .status-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .status-strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon">SF</div>
+        <div>
+          <h1 class="brand-title">SpaceFinder 场地搜索</h1>
+          <div class="brand-sub">城市会议室、路演厅与共享工位即时检索</div>
+        </div>
+      </div>
+      <span id="version-badge" class="version-badge">v1.4.2</span>
+    </header>
+
+    <section class="toolbar" aria-label="场地搜索与筛选">
+      <div class="search-row">
+        <div class="search-input-wrap">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input
+            id="search-input"
+            type="text"
+            autocomplete="off"
+            placeholder="输入城市、商圈或场地名称（例如：上海）"
+          />
+        </div>
+        <button id="reset-btn" class="reset-btn" type="button">重置筛选</button>
+      </div>
+
+      <div class="filters-row">
+        <span class="filters-label">筛选条件：</span>
+        <button class="filter-btn" type="button" data-filter="instant" aria-pressed="false">
+          <span class="filter-dot"></span>可立即预订
+        </button>
+        <button class="filter-btn" type="button" data-filter="projector" aria-pressed="false">
+          <span class="filter-dot"></span>含投影仪
+        </button>
+        <button class="filter-btn" type="button" data-filter="large" aria-pressed="false">
+          <span class="filter-dot"></span>50人以上
+        </button>
+        <span id="loading-pill" class="loading-pill">
+          <span class="spinner"></span>正在查询场地...
+        </span>
+      </div>
+    </section>
+
+    <main id="results-section" class="results-section"></main>
+
+    <footer id="status-bar" class="status-bar">
+      <span id="status-count">准备就绪</span>
+      <span id="status-detail">请输入关键词或选择筛选条件</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const FILTER_ORDER = ['instant', 'projector', 'large'];
+      const FILTER_LABELS = {
+        instant: '可立即预订',
+        projector: '含投影仪',
+        large: '50人以上',
+      };
+
+      const params = new URLSearchParams(window.location.search);
+      const isFixed = params.get('fix') === '1';
+
+      const versionBadge = document.getElementById('version-badge');
+      const searchInput = document.getElementById('search-input');
+      const resetBtn = document.getElementById('reset-btn');
+      const filterBtns = Array.from(document.querySelectorAll('.filter-btn'));
+      const loadingPill = document.getElementById('loading-pill');
+      const resultsSection = document.getElementById('results-section');
+      const statusCount = document.getElementById('status-count');
+      const statusDetail = document.getElementById('status-detail');
+
+      if (isFixed) {
+        versionBadge.textContent = 'v1.4.3 · fixed';
+        versionBadge.classList.add('fixed');
+      } else {
+        versionBadge.textContent = 'v1.4.2';
+      }
+
+      const activeFilters = new Set();
+      let poisonedCache = Object.create(null);
+      let latestSeq = 0;
+      let pendingCount = 0;
+
+      function getSortedFilters() {
+        return FILTER_ORDER.filter((f) => activeFilters.has(f));
+      }
+
+      function buildKey(queryText, filtersArr) {
+        return `${queryText.trim()}|${filtersArr.join(',')}`;
+      }
+
+      function syncFilterButtons() {
+        for (const btn of filterBtns) {
+          const name = btn.dataset.filter;
+          const active = activeFilters.has(name);
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
+      }
+
+      function setLoading(delta) {
+        pendingCount = Math.max(0, pendingCount + delta);
+        loadingPill.classList.toggle('visible', pendingCount > 0);
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderSpaces(items, meta = {}) {
+        const list = Array.isArray(items) ? items : [];
+        if (list.length === 0) {
+          resultsSection.innerHTML = `
+            <div class="empty-state" id="empty-state">
+              <div class="empty-title">未找到匹配的场地</div>
+              <div class="empty-sub">可以尝试缩短关键词或点击「重置筛选」查看全部场地</div>
+            </div>
+          `;
+        } else {
+          const cardsHtml = list
+            .map((space) => {
+              const tagsHtml = (space.features || [])
+                .map((f) => {
+                  const label = FILTER_LABELS[f] || f;
+                  const cls = f === 'instant' ? 'tag highlight' : 'tag';
+                  return `<span class="${cls}">${escapeHtml(label)}</span>`;
+                })
+                .join('');
+              return `
+                <article class="space-card" data-id="${escapeHtml(space.id)}">
+                  <div class="card-head">
+                    <h2 class="card-title">${escapeHtml(space.name)}</h2>
+                    <div class="card-price">¥${escapeHtml(space.pricePerHour)}<small>/小时</small></div>
+                  </div>
+                  <div class="card-meta">
+                    <span class="city-pill">${escapeHtml(space.city)}</span>
+                    <span>${escapeHtml(space.district)}</span>
+                    <span>· 容纳 ${escapeHtml(space.capacity)} 人</span>
+                  </div>
+                  <p class="card-desc">${escapeHtml(space.description)}</p>
+                  <div class="card-tags">${tagsHtml}</div>
+                </article>
+              `;
+            })
+            .join('');
+          resultsSection.innerHTML = `<div class="results-grid">${cardsHtml}</div>`;
+        }
+
+        const qText = searchInput.value.trim() || '全部';
+        const fText = getSortedFilters().map((f) => FILTER_LABELS[f]).join(' + ') || '无筛选';
+        statusCount.innerHTML = `共找到 <span class="status-strong">${list.length}</span> 个场地`;
+        const extra = meta.elapsedMs != null ? ` · 服务端耗时 ${meta.elapsedMs}ms` : '';
+        statusDetail.textContent = `关键词：${qText} ｜ 条件：${fText}${extra}`;
+      }
+
+      async function performSearch() {
+        const q = searchInput.value.trim();
+        const filtersArr = getSortedFilters();
+        const reqKey = buildKey(q, filtersArr);
+
+        if (!isFixed && Array.isArray(poisonedCache[reqKey])) {
+          renderSpaces(poisonedCache[reqKey], { key: reqKey });
+          return;
+        }
+
+        const seq = ++latestSeq;
+        setLoading(1);
+
+        try {
+          const qs = new URLSearchParams({
+            q,
+            filters: filtersArr.join(','),
+          });
+          const res = await fetch(`/api/demo/spaces?${qs.toString()}`);
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const data = await res.json();
+
+          if (isFixed) {
+            // v1.4.3 修复：严格校验单调递增序列号，丢弃过期响应
+            if (seq !== latestSeq) {
+              return;
+            }
+            renderSpaces(data.items || [], { key: reqKey, elapsedMs: data.elapsedMs });
+            return;
+          }
+
+          // v1.4.2 缺陷路径：缺乏 reqSeq 保护，在晚到响应与当前状态不一致时误写脏缓存并覆盖结果
+          const currentKey = buildKey(searchInput.value, getSortedFilters());
+          if (reqKey !== currentKey) {
+            poisonedCache[currentKey] = [];
+            renderSpaces([], { key: currentKey, elapsedMs: data.elapsedMs });
+            return;
+          }
+          renderSpaces(data.items || [], { key: reqKey, elapsedMs: data.elapsedMs });
+        } catch (err) {
+          if (isFixed && seq !== latestSeq) {
+            return;
+          }
+          statusDetail.textContent = `查询失败: ${err.message}`;
+        } finally {
+          setLoading(-1);
+        }
+      }
+
+      searchInput.addEventListener('input', (e) => {
+        if (e.isComposing) return;
+        performSearch();
+      });
+
+      searchInput.addEventListener('compositionend', () => {
+        performSearch();
+      });
+
+      for (const btn of filterBtns) {
+        btn.addEventListener('click', () => {
+          const name = btn.dataset.filter;
+          if (!name) return;
+          if (activeFilters.has(name)) {
+            activeFilters.delete(name);
+          } else {
+            activeFilters.add(name);
+          }
+          syncFilterButtons();
+          performSearch();
+        });
+      }
+
+      resetBtn.addEventListener('click', () => {
+        searchInput.value = '';
+        activeFilters.clear();
+        poisonedCache = Object.create(null);
+        syncFilterButtons();
+        performSearch();
+      });
+
+      syncFilterButtons();
+      performSearch();
+    })();
+  </script>
+</body>
+</html>

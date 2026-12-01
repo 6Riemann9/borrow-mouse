@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>《借一下鼠标》— 通用网页录制与实时接手工作室</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <!-- 顶部工作台栏 -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="26" height="26" fill="none">
+            <rect x="2" y="2" width="24" height="24" rx="7" fill="url(#bmGrad)" fill-opacity="0.16" stroke="url(#bmGrad)" stroke-width="1.5"/>
+            <path d="M9.5 7.5L19.5 14L14.3 15.2L12.5 20.5L9.5 7.5Z" fill="#3b82f6" stroke="#f8fafc" stroke-width="1.2" stroke-linejoin="round"/>
+            <path d="M15.5 16.5C17.5 16.5 18.8 18 18.8 19.8" stroke="#f97316" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="19" cy="20.5" r="2.2" fill="#f97316"/>
+            <defs>
+              <linearGradient id="bmGrad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#3b82f6"/>
+                <stop offset="1" stop-color="#f97316"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1 class="brand-title" id="brand-title">《借一下鼠标》</h1>
+            <span class="browser-badge is-loading" id="browser-badge" title="服务端真实浏览器内核状态">检测内核中…</span>
+          </div>
+          <p class="brand-tagline">通用网页录制 · 任意秒接手真实浏览器</p>
+        </div>
+      </div>
+
+      <form class="record-launcher" id="record-launcher" autocomplete="off">
+        <div class="url-input-group">
+          <input
+            id="url-input"
+            class="url-input"
+            type="text"
+            placeholder="输入任意网页 URL（如 https://example.com）"
+            aria-label="要录制的网页 URL"
+            spellcheck="false"
+          />
+          <div class="quick-presets" id="quick-presets" aria-label="快捷测试网址">
+            <button type="button" class="preset-btn" data-preset="spacefinder">SpaceFinder 测试页</button>
+            <button type="button" class="preset-btn" data-url="https://example.com/">Example.com</button>
+            <button type="button" class="preset-btn" data-url="https://news.ycombinator.com/">Hacker News</button>
+            <button type="button" class="preset-btn" data-url="https://developer.mozilla.org/">MDN</button>
+          </div>
+        </div>
+        <button type="submit" id="btn-start-record" class="btn btn-primary">
+          <span class="btn-dot"></span>
+          <span>启动浏览器并录制</span>
+        </button>
+      </form>
+
+      <div class="topbar-actions">
+        <button type="button" id="btn-history" class="btn btn-ghost" aria-expanded="false" aria-controls="history-drawer">
+          <span>历史录制</span>
+          <span id="history-count" class="count-pill">0</span>
+        </button>
+        <button type="button" id="btn-share" class="btn btn-ghost" disabled title="生成并复制当前会话分享链接">
+          复制分享链接
+        </button>
+      </div>
+    </header>
+
+    <!-- 实时录制状态横幅 -->
+    <div id="recording-banner" class="mode-banner mode-banner-record hidden" role="status">
+      <div class="banner-left">
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span class="banner-label">正在录制真实 Chromium</span>
+        <span id="record-timer" class="mono-timer">00:00.0</span>
+        <span id="record-status-hint" class="banner-subtext">正在启动浏览器…</span>
+      </div>
+      <div class="banner-right">
+        <input
+          id="record-title-input"
+          class="banner-input"
+          type="text"
+          placeholder="输入录制标题（可选，默认按网址生成）"
+          aria-label="录制标题"
+        />
+        <button type="button" id="btn-stop-record" class="btn btn-danger">结束录制并生成时间线</button>
+        <button type="button" id="btn-cancel-session" class="btn btn-ghost-light">取消</button>
+      </div>
+    </div>
+
+    <!-- 实时接手状态橙色横幅 -->
+    <div id="takeover-banner" class="mode-banner mode-banner-takeover hidden" role="status">
+      <div class="banner-left">
+        <span class="takeover-dot" aria-hidden="true"></span>
+        <span id="takeover-banner-status" class="banner-label">正在接手真实浏览器…</span>
+        <span id="takeover-timer" class="mono-timer">00:00.0</span>
+      </div>
+      <div class="banner-right">
+        <input
+          id="takeover-note-input"
+          class="banner-input banner-input-wide"
+          type="text"
+          placeholder="输入一句接手备注（如：验证加了防竞态修复后的表现）"
+          aria-label="接手备注"
+        />
+        <button type="button" id="btn-finish-takeover" class="btn btn-warning" disabled>完成接手，并排对比</button>
+        <button type="button" id="btn-cancel-takeover" class="btn btn-ghost-light">取消</button>
+      </div>
+    </div>
+
+    <!-- 历史录制下拉抽屉 -->
+    <aside id="history-drawer" class="history-drawer hidden" aria-label="历史录制列表">
+      <div class="history-drawer-header">
+        <div>
+          <h2>历史录制会话</h2>
+          <p class="history-drawer-sub">切换查看回放、分支对比，或复制链接给他人接手</p>
+        </div>
+        <button type="button" id="btn-close-history" class="btn btn-icon" aria-label="关闭历史列表">✕</button>
+      </div>
+      <div id="history-list" class="history-list"></div>
+    </aside>
+
+    <!-- 主工作舞台 -->
+    <main class="workspace-stage" id="workspace-stage">
+      <!-- 1. 初始 / 引导态 -->
+      <section id="empty-state" class="empty-state">
+        <div class="hero-card">
+          <div class="hero-badge">真实 Chromium CDP 驱动 · 零侵入普通网页</div>
+          <h2 class="hero-title">录制任意网页，并在任意一秒“借走鼠标”接手真实浏览器</h2>
+          <p class="hero-desc">
+            上方输入任意 URL 即可启动独立无头 Chromium 实时操控录制。回放时可在任意毫秒点点击
+            <strong>「从 X.Xs 接手真实浏览器」</strong>，系统会自动注入当时的 Cookie/Storage 与网络快照快进到那一刻，再无缝切回真实网络由你继续操作。
+          </p>
+
+          <div class="hero-actions">
+            <button type="button" id="btn-quick-spacefinder" class="btn btn-primary btn-lg">
+              <span>一键启动 SpaceFinder 测试页录制</span>
+            </button>
+            <button type="button" id="btn-quick-example" class="btn btn-secondary btn-lg">
+              <span>录制 Example.com</span>
+            </button>
+          </div>
+
+          <div class="hero-steps">
+            <div class="step-card">
+              <span class="step-num step-blue">01</span>
+              <div>
+                <h3>实时录制真实网页</h3>
+                <p>逐帧抓取画面与网络响应，支持鼠标点击、滚轮与完整中文输入法。</p>
+              </div>
+            </div>
+            <div class="step-card">
+              <span class="step-num step-orange">02</span>
+              <div>
+                <h3>任意秒分叉接手</h3>
+                <p>拖动时间轴到问题现场一键接手，原作者蓝色虚影光标停在原地作为参照。</p>
+              </div>
+            </div>
+            <div class="step-card">
+              <span class="step-num step-green">03</span>
+              <div>
+                <h3>三栏同屏 &amp; 另一 URL 对照</h3>
+                <p>把原操作序列忠实重放到修复版 URL（如 <code>?fix=1</code>），同帧对比根因差异。</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="recent-sessions-quick" class="recent-quick hidden">
+            <div class="recent-quick-header">
+              <span>最近录制</span>
+              <button type="button" id="btn-open-all-history" class="link-btn">查看全部</button>
+            </div>
+            <div id="recent-sessions-list" class="recent-quick-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 实时录制态 -->
+      <section id="live-record-stage" class="live-record-stage hidden">
+        <div class="live-record-frame">
+          <div class="pane-header">
+            <div class="pane-header-left">
+              <span class="pane-dot dot-record"></span>
+              <span class="pane-title">实时录制画布（1024 × 640）</span>
+            </div>
+            <span id="live-record-status-pill" class="pane-status status-record">正在连接真实 Chromium…</span>
+          </div>
+          <div id="live-record-mount" class="live-mount-wrap"></div>
+        </div>
+      </section>
+
+      <!-- 3. 观看与单/双/三栏对比态（兼接手过渡 & 实时接手） -->
+      <section id="compare-stage" class="compare-stage hidden" data-panes="1">
+        <!-- 第 1 栏：原录制（蓝色） -->
+        <article id="pane-orig" class="stage-pane pane-orig" data-track="orig">
+          <header class="pane-header">
+            <div class="pane-header-left">
+              <span class="pane-dot dot-blue"></span>
+              <span id="pane-orig-title" class="pane-title">原录制路径</span>
+            </div>
+            <span id="pane-orig-status" class="pane-status status-blue">就绪</span>
+          </header>
+          <div class="pane-body">
+            <div id="pane-orig-mount" class="canvas-aspect-box"></div>
+          </div>
+        </article>
+
+        <!-- 第 2 栏：接手分支 / 接手实时浏览器（橙色） -->
+        <article id="pane-branch" class="stage-pane pane-branch hidden" data-track="branch">
+          <header class="pane-header">
+            <div class="pane-header-left">
+              <span class="pane-dot dot-orange"></span>
+              <span id="pane-branch-title" class="pane-title">接手分支</span>
+              <select id="branch-selector" class="pane-select hidden" aria-label="切换接手分支"></select>
+            </div>
+            <span id="pane-branch-status" class="pane-status status-orange">待命</span>
+          </header>
+          <div class="pane-body">
+            <div id="pane-branch-mount" class="canvas-aspect-box"></div>
+            <div id="takeover-progress-overlay" class="progress-overlay hidden">
+              <div class="progress-card">
+                <div class="progress-spinner" aria-hidden="true"></div>
+                <div class="progress-title">正在准备可接手的真实浏览器</div>
+                <div id="takeover-progress-text" class="progress-text">正在启动独立 Chromium 实例…</div>
+                <div class="progress-track">
+                  <div id="takeover-progress-bar" class="progress-fill" style="width: 10%"></div>
+                </div>
+                <div id="takeover-progress-percent" class="progress-percent">10%</div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 第 3 栏：另一 URL 对照重放（绿色） -->
+        <article id="pane-replay" class="stage-pane pane-replay hidden" data-track="replay">
+          <header class="pane-header">
+            <div class="pane-header-left">
+              <span class="pane-dot dot-green"></span>
+              <span id="pane-replay-title" class="pane-title">对照 URL 重放</span>
+              <select id="replay-selector" class="pane-select hidden" aria-label="切换对照重放"></select>
+            </div>
+            <span id="pane-replay-status" class="pane-status status-green">就绪</span>
+          </header>
+          <div class="pane-body">
+            <div id="pane-replay-mount" class="canvas-aspect-box"></div>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- 底部可分叉时间轴与对照重放控制台 -->
+    <footer id="timeline-dock" class="timeline-dock hidden">
+      <div class="playback-controls">
+        <div class="controls-left">
+          <button type="button" id="btn-play-pause" class="btn btn-control" title="播放 / 暂停 (快捷键 Space)">
+            播放
+          </button>
+          <button type="button" id="btn-restart" class="btn btn-control" title="从 0.0s 重头播放">
+            重头播
+          </button>
+          <span id="time-display" class="time-display">0.0s / 0.0s</span>
+          <div class="speed-group" role="group" aria-label="播放倍速">
+            <button type="button" class="speed-btn" data-speed="0.5">0.5x</button>
+            <button type="button" class="speed-btn is-active" data-speed="1">1x</button>
+            <button type="button" class="speed-btn" data-speed="1.5">1.5x</button>
+          </div>
+        </div>
+
+        <div class="controls-center-meta" id="session-meta-pill"></div>
+
+        <div class="controls-right">
+          <button type="button" id="btn-takeover" class="btn btn-takeover">
+            从 0.0s 接手真实浏览器
+          </button>
+        </div>
+      </div>
+
+      <div id="timeline-svg-container" class="timeline-svg-wrap" title="点击或拖动游标跳转任意时刻">
+        <svg id="timeline-svg" class="timeline-svg" preserveAspectRatio="none"></svg>
+      </div>
+
+      <div class="replay-bar">
+        <div class="replay-bar-label">
+          <span class="pane-dot dot-green"></span>
+          <span>+ 在另一 URL 重放原操作（第 3 栏）</span>
+        </div>
+        <div class="replay-bar-controls">
+          <input
+            id="replay-url-input"
+            class="replay-url-input"
+            type="text"
+            placeholder="输入对照页面 URL（例如补丁修复后的地址）"
+            aria-label="对照重放 URL"
+            spellcheck="false"
+          />
+          <input
+            id="replay-label-input"
+            class="replay-label-input"
+            type="text"
+            placeholder="对照标签（可选）"
+            aria-label="对照重放标签"
+          />
+          <button type="button" id="btn-start-replay" class="btn btn-emerald">
+            + 在另一 URL 重放原操作
+          </button>
+        </div>
+        <div id="replay-progress-wrap" class="replay-progress-wrap hidden">
+          <span id="replay-progress-text" class="replay-progress-text">正在后台启动 Chromium 重放…</span>
+          <div class="replay-progress-track">
+            <div id="replay-progress-bar" class="replay-progress-fill" style="width: 5%"></div>
+          </div>
+          <span id="replay-progress-percent" class="replay-progress-percent">5%</span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
