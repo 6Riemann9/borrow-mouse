@@ -3,8 +3,12 @@
   "version": "1.0.0",
   "description": "《借一下鼠标》通用网页录制与任意秒接手真实浏览器引擎",
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
-    "start": "node src/server/index.mjs"
+    "start": "node src/server/index.mjs",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"
