@@ -7,6 +7,16 @@ import { DEFAULT_PORT, VIEWPORT } from '../shared/protocol.mjs';
 import { BrowserSession } from './browser-session.mjs';
 import { findBrowserExecutable } from './browser-finder.mjs';
 import {
+  DEFAULT_HOST,
+  isAllowedHostHeader,
+  isAllowedSameOrigin,
+  isLoopbackHost,
+  normalizeTargetUrl,
+  parseBlockPrivateNetwork,
+  parseServerHost,
+  resolveWebStaticPath as resolveStaticPathWithinDir,
+} from './security.mjs';
+import {
   initStore,
   listSessions,
   getSession,
@@ -157,21 +167,8 @@ function parsePort() {
   return DEFAULT_PORT;
 }
 
-function normalizeUrl(rawUrl) {
-  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
-  if (!trimmed) {
-    throw new Error('请输入有效的网页地址');
-  }
-  let candidate = trimmed;
-  if (!/^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(candidate)) {
-    const isLocal = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|192\.168\.|10\.)/i.test(candidate);
-    candidate = `${isLocal ? 'http' : 'https'}://${candidate}`;
-  }
-  const parsed = new URL(candidate);
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error(`不支持的协议: ${parsed.protocol}`);
-  }
-  return parsed.toString();
+function normalizeUrl(rawUrl, securityOptions = {}) {
+  return normalizeTargetUrl(rawUrl, securityOptions);
 }
 
 function toDataUrl(dataBase64OrUrl) {
@@ -193,9 +190,15 @@ function computeGhostCursor(events, forkTimeMs) {
   return last;
 }
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'same-origin',
+};
+
 function sendJson(res, statusCode, data) {
   const body = JSON.stringify(data);
   res.writeHead(statusCode, {
+    ...SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   });
@@ -204,6 +207,7 @@ function sendJson(res, statusCode, data) {
 
 function sendText(res, statusCode, text) {
   res.writeHead(statusCode, {
+    ...SECURITY_HEADERS,
     'Content-Type': 'text/plain; charset=utf-8',
     'Cache-Control': 'no-store',
   });
@@ -211,14 +215,7 @@ function sendText(res, statusCode, text) {
 }
 
 function resolveWebStaticPath(pathname) {
-  const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-  if (!rel || rel.includes('\0')) return null;
-  const segments = rel.split('/');
-  if (segments.some((s) => !s || s === '.' || s === '..')) return null;
-  const resolved = path.resolve(WEB_DIR, ...segments);
-  const prefix = (WEB_DIR.endsWith(path.sep) ? WEB_DIR : WEB_DIR + path.sep).toLowerCase();
-  if (!resolved.toLowerCase().startsWith(prefix)) return null;
-  return resolved;
+  return resolveStaticPathWithinDir(WEB_DIR, pathname);
 }
 
 async function serveFile(res, filePath, fallbackMime = 'application/octet-stream') {
@@ -232,6 +229,7 @@ async function serveFile(res, filePath, fallbackMime = 'application/octet-stream
     const contentType = MIME_TYPES[ext] || fallbackMime;
     const data = await fs.readFile(filePath);
     res.writeHead(200, {
+      ...SECURITY_HEADERS,
       'Content-Type': contentType,
       'Cache-Control': 'no-store',
     });
@@ -290,7 +288,12 @@ async function handleDemoSpaces(reqUrl, res) {
   });
 }
 
-async function handleHttpRequest(req, res) {
+async function handleHttpRequest(req, res, serverConfig = { host: DEFAULT_HOST }) {
+  if (!isAllowedHostHeader(req.headers.host, serverConfig.host)) {
+    sendJson(res, 403, { error: 'Forbidden Host header' });
+    return;
+  }
+
   const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
   let pathname;
   try {
@@ -349,6 +352,15 @@ async function handleHttpRequest(req, res) {
       return;
     }
     if (req.method === 'DELETE') {
+      if (
+        !isAllowedSameOrigin(req.headers.origin, req.headers.host, {
+          requireOrigin: false,
+          secFetchSite: req.headers['sec-fetch-site'],
+        })
+      ) {
+        sendJson(res, 403, { error: 'Forbidden cross-origin request' });
+        return;
+      }
       try {
         const deleted = await deleteSession(sessionId);
         if (!deleted) {
@@ -399,7 +411,7 @@ async function closeContextBrowser(ctx) {
   await browser.close().catch(() => {});
 }
 
-function setupWsConnection(ws) {
+function setupWsConnection(ws, _req, serverConfig = { blockPrivateNetwork: false, allowedSelfOrigin: null }) {
   const ctx = {
     activeBrowser: null,
     mode: 'idle',
@@ -442,7 +454,7 @@ function setupWsConnection(ws) {
     await closeContextBrowser(ctx);
     if (ctx.opToken !== token) return;
 
-    const initialUrl = normalizeUrl(msg.url);
+    const initialUrl = normalizeUrl(msg.url, serverConfig);
     ctx.mode = 'record';
     ctx.meta = { initialUrl, author: msg.author || '原作者' };
 
@@ -677,7 +689,7 @@ function setupWsConnection(ws) {
       throw new Error(`会话不存在: ${msg.sessionId}`);
     }
     if (ctx.opToken !== token) return;
-    const targetUrl = normalizeUrl(msg.targetUrl);
+    const targetUrl = normalizeUrl(msg.targetUrl, serverConfig);
 
     sendWs(ws, {
       type: 'replay:progress',
@@ -799,12 +811,20 @@ function setupWsConnection(ws) {
   });
 }
 
-async function startServer() {
+export async function createAppServer(options = {}) {
   await initStore();
-  const port = parsePort();
+  const port = options.port ?? parsePort();
+  const host = options.host ?? parseServerHost();
+  const blockPrivateNetwork = options.blockPrivateNetwork ?? parseBlockPrivateNetwork();
+
+  const serverConfig = {
+    host,
+    blockPrivateNetwork,
+    allowedSelfOrigin: null,
+  };
 
   const server = http.createServer((req, res) => {
-    handleHttpRequest(req, res).catch((err) => {
+    handleHttpRequest(req, res, serverConfig).catch((err) => {
       if (!res.headersSent) {
         sendJson(res, err.statusCode || 500, { error: err.message || 'Internal Server Error' });
       } else {
@@ -814,12 +834,28 @@ async function startServer() {
   });
 
   const wss = new WebSocketServer({ noServer: true });
-  wss.on('connection', setupWsConnection);
+  wss.on('connection', (ws, req) => setupWsConnection(ws, req, serverConfig));
 
   server.on('upgrade', (req, socket, head) => {
     try {
+      if (!isAllowedHostHeader(req.headers.host, host)) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
       const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
       if (reqUrl.pathname !== '/ws') {
+        socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      if (
+        !isAllowedSameOrigin(req.headers.origin, req.headers.host, {
+          requireOrigin: true,
+          secFetchSite: req.headers['sec-fetch-site'],
+        })
+      ) {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
       }
@@ -831,30 +867,65 @@ async function startServer() {
     }
   });
 
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => {
+      server.removeListener('error', reject);
+      resolve();
+    });
+  });
+
+  const address = server.address();
+  const boundPort = typeof address === 'object' && address ? address.port : port;
+  const displayHost = isLoopbackHost(host) ? '127.0.0.1' : host;
+  serverConfig.allowedSelfOrigin = `http://${displayHost}:${boundPort}`;
+
+  let closed = false;
+  async function close() {
+    if (closed) return;
+    closed = true;
+    const closers = Array.from(activeSessions).map((b) => b.close().catch(() => {}));
+    activeSessions.clear();
+    await Promise.allSettled(closers);
+    for (const client of wss.clients) {
+      client.terminate();
+    }
+    await new Promise((resolve) => wss.close(() => resolve()));
+    await new Promise((resolve) => server.close(() => resolve()));
+  }
+
+  return { server, wss, address, host, port: boundPort, close };
+}
+
+async function startServer() {
+  const app = await createAppServer();
+  const displayHost = app.host === '0.0.0.0' || app.host === '::' ? '127.0.0.1' : app.host;
+  console.log(`[borrow-mouse] 服务端已启动: http://${displayHost}:${app.port} (监听 ${app.host})`);
+  if (!isLoopbackHost(app.host)) {
+    console.warn(
+      `[borrow-mouse] 安全提示: 当前绑定到非回环网卡 (${app.host})，建议仅在受信任网络中使用或开启 --block-private-network。`,
+    );
+  }
+
   let shuttingDown = false;
   async function shutdown(signal) {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`\n[borrow-mouse] 收到 ${signal}，正在关闭服务器与活跃浏览器实例...`);
-    const closers = Array.from(activeSessions).map((b) => b.close().catch(() => {}));
-    activeSessions.clear();
-    await Promise.allSettled(closers);
-    wss.close();
-    server.close(() => {
-      process.exit(0);
-    });
-    setTimeout(() => process.exit(0), 2000).unref();
+    await app.close();
+    process.exit(0);
   }
 
   process.on('SIGINT', () => void shutdown('SIGINT'));
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
-
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`[borrow-mouse] 服务端已启动: http://127.0.0.1:${port}`);
-  });
 }
 
-startServer().catch((err) => {
-  console.error('[borrow-mouse] 启动失败:', err);
-  process.exit(1);
-});
+const isMainModule =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  startServer().catch((err) => {
+    console.error('[borrow-mouse] 启动失败:', err);
+    process.exit(1);
+  });
+}

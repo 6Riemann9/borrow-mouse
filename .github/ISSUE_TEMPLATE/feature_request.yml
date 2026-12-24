@@ -1,0 +1,10 @@
+name: Feature Request
+description: Suggest an enhancement for Borrow Mouse
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed Feature
+    validations:
+      required: true

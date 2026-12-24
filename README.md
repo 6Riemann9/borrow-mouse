@@ -12,10 +12,11 @@
 
 ```bash
 npm install
+npm test
 npm start
 ```
 
-服务默认监听 `http://127.0.0.1:4180`，可用 `--port` 或 `PORT` 改端口。启动后浏览器打开这个地址就能用。
+服务默认仅监听本机回环地址 `http://127.0.0.1:4180`（强制同源 WebSocket `/ws` 校验与 DNS Rebinding 防护，并默认屏蔽云元数据 SSRF 地址）。可用 `--port` / `PORT` 改端口、`--host` / `HOST` 显式指定监听网卡、或传入 `--block-private-network`（`BLOCK_PRIVATE_NETWORK=1`）禁止录制内网地址（保留内置 `/demo/` 页面）。启动后浏览器打开该地址即可使用。
 
 ## 上手试一圈
 
